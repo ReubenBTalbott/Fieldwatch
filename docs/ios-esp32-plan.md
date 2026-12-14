@@ -48,6 +48,56 @@ It still hears name, service UUIDs and manufacturer data with no MAC. The sensor
 - Move it to a Kotlin Multiplatform module. Replace JVM-only calls (`java.io.File`, `java.nio.ByteBuffer`, `java.util.zip`, `java.net.URI` and `URLEncoder`, `SimpleDateFormat`) and the `org.json` use in 4 files. `kotlinx.serialization` is already used in 26 files.
 - The `data/` layer (PDF, SQLite, geocoder, file sharing) and the `ui/` layer (about 29k lines of Compose Material 3) are the expensive part. Decide later between Compose Multiplatform and a SwiftUI shell. Do not decide before the hardware gates below pass.
 
+## Lower-cost routes
+
+The first sensor design priced out at roughly $55 to $65 plus an S3 board, and more with cell. Two ways to cut that.
+
+### Route A: a spare Pixel as the sensor, running the unmodified upstream app
+
+The owner has Pixel 4 phones and possibly a Pixel 5. Stock Android on one of them can run the upstream Fieldwatch APK as it is today, with no SIM, no development and no cost beyond a power bank and a printed case.
+
+What a Pixel already gives:
+
+- Wi-Fi AP scanning on 2.4 and 5 GHz (both phones are Wi-Fi 5 class, so no 6 GHz) and BLE with real MACs. This is exactly what the Android app was written against, so every signature in the catalog (509 today) works, and catalog updates arrive through the normal app update.
+- Raw GNSS measurements. Sources list both the Pixel 4 and Pixel 5 as dual-frequency (L1 and L5), the Pixel 4 after a post-launch update (verify on the owner's units with a GNSS test app). The app's GNSS interference watch is written for exactly this. It removes the $41 to $60 GNSS board from the plan.
+- Cell: the app reads the registered cell only. With no SIM there may be no registered cell, so expect no cell watch (verify).
+- Its own battery, charging, and radios. Nothing to design.
+
+How it reaches the iPhone with no Android development: the app already publishes sightings as CoT (TAK) messages over UDP, with the host and port as settings. It sends watchlist or signature-matched devices, a GNSS interference line and a cell line. A UDP unicast to the iPhone on a shared network, such as the iPhone's Personal Hotspot with the Pixel joined to it, would carry them. This needs checking on the bench:
+
+- Whether a Pixel keeps scanning Wi-Fi while joined to a hotspot (it should).
+- Whether iOS can receive the stream with the app in the background. A sleeping iOS app does not keep a UDP listener alive, so this likely needs the same Always-location trick as the ESP32 plan (verify). Unicast avoids the multicast entitlement iOS requires.
+- Whether the existing iOS app iTAK can show the markers with no code written (verify). That would be a zero-cost first test.
+
+What this route changes about the iOS app: the Pixel runs the signature engine, so the iOS app can start as a thin viewer and alerter. It does not need the Kotlin Multiplatform port of `domain/` at first, and it does not have to keep up with upstream catalog and engine changes. That is a large cut in the work and in what the owner has to maintain. The price is that only what the app chooses to publish reaches the iPhone. Sits, reports, filters, and the full list stay on the Pixel and can be reviewed at a desk, for example over `scrcpy` from a laptop.
+
+Limits compared with an ESP32:
+
+- Android throttles Wi-Fi scans (a few per couple of minutes in the foreground, and much less in the background). The app already works around this, and there is a developer option that turns the throttling off. A scan every 30 seconds or so is the practical pace.
+- It is a phone: heavier, more power, and it must be configured once on its screen. A used battery may be weak.
+- No raw frames, no probe-request capture. The upstream app does not use them either.
+- Pixel 4 and 5 are Wi-Fi 5. A phone with Wi-Fi 6E would be the cheap way to see 6 GHz access points (FCC filings show the Pixel 6 series supports it; no 6 GHz scan results were found, so verify, and price a used one if wanted).
+
+Do not strip the phone. Taking the screen and parts out saves size and nothing else: a phone with the screen off draws very little, the battery is the part that matters, and opening a Pixel 4 or 5 risks the battery and the flex cables. Use a printed case around the whole phone, and control it by USB or Wi-Fi.
+
+### Route A2: postmarketOS or Alpine on the Pixel (not recommended)
+
+Replacing Android with postmarketOS (Alpine-based) gives up the thing that makes Route A cheap, the working app. It would need a scanner written against BlueZ and `iw` instead. The Pixel 4 (google-flame) has a postmarketOS page in the "testing" category (USB networking is marked working in the snippet found). I could not read its Wi-Fi, Bluetooth and GNSS rows, and I found no Pixel 5 (redfin) page. Even if Wi-Fi scanning and BLE work, nothing is gained that the unmodified Android app does not already do. The only reasons to go this way are a smaller idle footprint or custom raw capture, and monitor mode on these chips is not promised. Revisit only if Route A fails.
+
+### Route B: a single ESP32-C5 board, no GNSS
+
+An ESP32-C5 board alone covers 2.4 and 5 GHz Wi-Fi capture and BLE 5 (its ESP-IDF docs list the Coded PHY and advertising extensions as supported, though scan behavior for extended adverts was not confirmed). That removes the separate S3. Drop the GNSS board too, since the iPhone's own location stamps each record and the sensor's GNSS only matters for interference detection. The core sensor is then about $8 (LilyGO T7-C5) to $15 (ESP32-C5-DevKitC-1), plus a battery or power bank. GNSS and the S3 come back later only if the first results justify them.
+
+### Cost ladder
+
+| Route | Cash cost | What the iPhone gets | Work |
+|---|---|---|---|
+| A, Pixel + upstream app | about $0 plus a case and power bank | Detections, GNSS warnings (dual-frequency raw data), markers on a map | Low. Bench-check the link. Thin iOS viewer. |
+| B, one ESP32-C5 | about $8 to $15 | Raw observations, full signature engine on the phone | High. Firmware, GATT link, Kotlin Multiplatform port, full iOS app. |
+| Original plan, S3 + C5 + GNSS | about $55 to $65 plus S3 board | Same as B, plus sensor GNSS | Highest. |
+
+Routes A and B are not exclusive. A Pixel can act as the reference and as the first sensor while the ESP32 is built, and the CoT link is one more source the iOS app can read.
+
 ## Hardware
 
 ### Pick one MCU first, plan for two
@@ -110,7 +160,7 @@ Prices are from a single web search each, in USD, and will have moved. They are 
 | 4 | 6 GHz research kit: Linux board plus an mt76 Wi-Fi 6E adapter | not priced | Only after the 2.4 and 5 GHz sensor works. |
 | 5 | Enclosure, GNSS antenna, battery, cables | not priced | |
 
-Rough core cost, S3 board plus the L1/L5 GNSS breakout plus a C5 board, before antenna and enclosure: about $55 to $65 plus the S3 board. The T-Beam route is lower if L1 is enough.
+Rough core cost, S3 board plus the L1/L5 GNSS breakout plus a C5 board, before antenna and enclosure: about $55 to $65 plus the S3 board. The T-Beam route is lower if L1 is enough. **See Lower-cost routes: a single C5 board with no GNSS is about $8 to $15, and a spare Pixel running the upstream app is about $0. Treat the rows above as the full build, not the starting point.**
 
 Tier 3, cell, is on hold. Its prices are in the Cell section so the decision can be made later.
 
@@ -206,6 +256,7 @@ Not reviewed in depth. Read each repository and its license first. The point is 
 
 ## Phases and gates
 
+0. **Pixel bench test (an evening, no cost).** Install the upstream APK on a spare Pixel, with no SIM. Confirm it scans, matches signatures, and shows GNSS data. Turn on its TAK output, point it at a laptop on the same network, and look at the CoT it sends. Gate: the detections are useful and the stream carries what an iPhone viewer needs. If this passes, Route A can be the first sensor and Steps 1 to 6 become optional.
 1. **Capture quality (a weekend).** Flash existing capture firmware on one ESP32-S3. Compare against two references in the same room. The Android phone running the upstream Fieldwatch APK shows what the app itself would report, including which signatures match. A Linux laptop (`iw dev <interface> scan` for access points, `bluetoothctl` for BLE with real MACs) is the neutral check. The classic ESP32 you own is enough for this. Gate: the sensor sees at least what the Android phone and the laptop see on 2.4 GHz and on BLE, and the same signatures match when its records are fed through the engine.
 2. **Link.** Add a GATT notify service and the record format. Write a minimal iOS app that connects and prints decoded records. Gate: a walk with the phone in a pocket and the screen locked loses no data for the length of the walk.
 3. **Coexistence.** Run Wi-Fi capture and BLE scanning together on one S3 and measure what is lost. Gate: decide between one MCU and the S3 plus C5 pair.
@@ -215,7 +266,7 @@ Not reviewed in depth. Read each repository and its license first. The point is 
 7. **Shared code.** Add a Kotlin Multiplatform target for `domain/` so it compiles for iOS. Keep the files in place so upstream merges stay easy. Gate: the upstream domain tests, which already exist in `app/src/test`, pass against the iOS target, and the stock catalog loads with 509 signatures. No new tests are added.
 8. **iOS app.** Live list, then map, then sits and reports. Decide on Compose Multiplatform versus SwiftUI with the real cost in front of us.
 
-Steps 1 to 3 are cheap and answer the two largest unknowns. Do not start step 7 or 8 before those gates pass.
+Step 0 is free and may make the next steps unnecessary. Steps 1 to 3 are cheap and answer the two largest unknowns for the ESP32 route. Do not start step 7 or 8 before those gates pass.
 
 ## Verification approach
 
@@ -231,7 +282,8 @@ No committed tests. Compare the sensor against a Linux laptop on the bench, capt
 
 ## Open questions
 
-- Dual-band GNSS (F10N breakout, about $41.50 plus antenna) or the T-Beam Supreme with L1 only?
+- Does the Pixel bench test (step 0) pass, so Route A can be the first sensor? If so the GNSS board is not needed.
+- If the ESP32 route goes ahead: a single C5 with no GNSS, or the full S3 + C5 + GNSS build?
 - Is the sensor battery-powered in a pocket, or carried on a pack with a power bank?
 - Is the upstream maintainer open to an iOS port or a hardware sensor? Ask before large changes.
 - Does this stay a private fork, or will it be shared?
@@ -246,6 +298,9 @@ Check each firmware dependency's license before copying code. Some ESP32 sniffer
 
 - [LilyGO T-Beam Supreme](https://wiki.lilygo.cc/get_started/en/LoRa_GPS/T-Beam-SUPREME/T-Beam-SUPREME.html)
 - [ESP-IDF Wi-Fi driver, ESP32-C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi.html)
+- [postmarketOS Pixel 4 (google-flame) page](https://wiki.postmarketos.org/wiki/Google_Pixel_4_(google-flame))
+- [ESP32-C5 BLE feature support status](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/ble/ble-feature-support-status.html)
+- [Android raw GNSS measurements](https://developer.android.com/guide/topics/sensors/gnss)
 - [SparkFun GNSS L1/L5 Breakout, NEO-F10N](https://www.sparkfun.com/products/24114)
 - [SparkFun GNSS Breakout, MAX-M10S](https://sparkfun.com/products/18037)
 - [ESP32-C5-DevKitC-1 price, Hackster](https://www.hackster.io/news/espressif-s-dual-band-esp32-c5-finally-lands-on-the-15-esp32-c5-devkitc-1-development-board-549233d8db52)
