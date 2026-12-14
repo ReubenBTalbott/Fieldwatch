@@ -10,7 +10,7 @@ Not goals:
 
 - No use of the UniFi WiFiman Wizard. It has no public API, its Bluetooth protocol is closed, and it is a channel-energy analyzer rather than a per-AP scanner.
 - No SDR, no monitor-mode Wi-Fi on the phone, no jailbreak.
-- No change to Android behavior. The Android app keeps working as it does today.
+- No Android work. This fork is iOS only, and the owner does not use Android. The Android module stays in the tree only so upstream changes (new signature catalogs land often) can still be merged, and it is not built, run or tested here.
 
 ## What iOS cannot do (the reason for the sensor)
 
@@ -58,15 +58,14 @@ An ESP32-S3 has one 2.4 GHz radio shared by Wi-Fi and BLE. Promiscuous capture a
 |---|---|---|---|
 | Brain, BLE scan, BLE link to phone | ESP32-S3 | BLE 5 including LE Coded PHY and extended advertising, enough RAM, Meshtastic-class community support | 2.4 GHz Wi-Fi only |
 | 5 GHz Wi-Fi capture | ESP32-C5 | Dual-band Wi-Fi 6 with a sniffer interface in ESP-IDF | One band at a time, not both. A forum post reports wrong frame types on a 5 GHz channel in ESP-IDF 5.4.2 (verify). |
-| GNSS | u-blox MAX-M10S or NEO-M10S | UBX binary protocol exposes jamming and spoofing fields (below) | L1 only |
-| Dual-band GNSS (upgrade) | u-blox F10 series (MAX-F10S, NEO-F10N) | L1 and L5, so the existing per-band AGC logic has two bands | Higher cost (verify) |
-| Cell | LTE Cat-1 modem, Quectel or SIMCom | Serving-cell AT commands (below) | Needs a SIM for a registered cell. See power and RF notes. |
+| GNSS (recommended) | u-blox NEO-F10N on a breakout | L1 and L5, so the per-band AGC logic has two bands. UBX binary protocol (below). | Check that the F10 firmware has the same `MON-RF` and spoofing messages as the M10 (verify). |
+| GNSS (integrated alternative) | u-blox MAX-M10S, as on the T-Beam Supreme | Already on the board with a battery and display | L1 only |
+| Cell | Deferred. No SIM. | See Cell | Left open for later by decision. |
 
 ### Starting points that already exist
 
 - **LilyGO T-Beam Supreme.** ESP32-S3FN8 (8 MB flash, 8 MB PSRAM), u-blox MAX-M10S GNSS on a selectable module (the alternative is a Quectel L76K), SX1262 LoRa we would not use, 1.3-inch OLED, IMU, BME280, AXP2101 power management and an 18650 holder. Check the module on the exact unit. Source: [LilyGO wiki](https://wiki.lilygo.cc/get_started/en/LoRa_GPS/T-Beam-SUPREME/T-Beam-SUPREME.html). Best single-board prototype: S3 plus a real u-blox GNSS plus battery and display, already integrated.
 - **An ESP32-C5 dev board** added as a Wi-Fi helper, for 5 GHz.
-- **A Cat-1 modem on a carrier board** (see Cell). LilyGO also sells ESP32 plus SIMCom boards. Check which modem and whether a GNSS is included before buying.
 
 ### What the owner already has
 
@@ -94,14 +93,26 @@ Rough hop budget: about 36 channels (11 + 25) at about 150 ms each is a full pas
 - **Direct capture needs a Linux sensor.** The realistic hardware is a MediaTek mt76 adapter such as the Alfa AWUS036AXML (MT7921AU class, Wi-Fi 6E) on a small Linux board. Monitor mode is listed as supported for mt76. Intel AX210 cards reportedly lose their 6 GHz channels when switched to monitor mode, so avoid those. No source I found confirms a clean 6 GHz sniff on the Alfa. It could also have kernel-version regressions in monitor mode. Treat it as a research gate, not a plan (verify on the owner's kernel with a known 6 GHz access point and Wireshark).
 - A Linux sensor can serve the same GATT protocol over BlueZ, so the phone does not need to know which sensor class it is talking to.
 
-### Prototype shopping list (tiers, no prices checked)
+### Prototype shopping list and prices
 
-0. **Owned: classic ESP32.** Phase 1 capture comparison, and the first link prototype. Nothing to buy.
-1. **ESP32-S3 with GNSS.** T-Beam Supreme, or an S3 dev board plus a u-blox M10 breakout. BLE 5, Wi-Fi 2.4 GHz, GNSS, battery, display. This becomes the sensor's brain: BLE scan, GNSS, cell, and the link to the phone.
-2. **ESP32-C5 dev board.** Wi-Fi capture on 2.4 and 5 GHz. Connect to the S3 over UART or SPI. Optional second C5 to keep 5 GHz continuous.
-3. **LTE Cat-1 modem board, SIM, LTE antenna.** See Cell.
-4. **6 GHz research kit (optional).** A Linux board (a Raspberry Pi class with enough USB power) and an mt76 Wi-Fi 6E adapter, tried first on a laptop. Only buy this after the 2.4 and 5 GHz sensor works.
-5. **Enclosure** with separate antenna positions for GNSS and cellular.
+Prices are from a single web search each, in USD, and will have moved. They are for sizing, not for ordering. Anything not listed was not priced.
+
+| Tier | Part | Price seen | Notes |
+|---|---|---|---|
+| 0 | Owned classic ESP32 | owned | Step 1 capture and link only. |
+| 1 | ESP32-S3 dev board | not priced | Any S3 board with USB. The brain: BLE scan, GNSS, phone link. |
+| 1 alt | LilyGO T-Beam Supreme (S3 + MAX-M10S + 18650 holder + OLED) | about $37 on LilyGO, about $60 at a US reseller, by variant | Skips the separate GNSS and battery work. L1 only. LoRa part unused. |
+| 1 | SparkFun GNSS L1/L5 Breakout, NEO-F10N, SMA | about $41.50 | Dual-band GNSS. Needs an external antenna (not priced). Cheaper than the M10S breakout. |
+| 1 alt | SparkFun GNSS Breakout, MAX-M10S | about $45.95 | L1 only. |
+| 1 alt | SparkFun DAN-F10N dual-band breakout | about $59.95 | F10 family with an antenna switch. |
+| 2 | ESP32-C5-DevKitC-1 | about $15 | 2.4 and 5 GHz capture. |
+| 2 alt | LilyGO T7-C5 | about $8 | Cheaper C5 board. Check the pinout for the UART link to the S3. |
+| 4 | 6 GHz research kit: Linux board plus an mt76 Wi-Fi 6E adapter | not priced | Only after the 2.4 and 5 GHz sensor works. |
+| 5 | Enclosure, GNSS antenna, battery, cables | not priced | |
+
+Rough core cost, S3 board plus the L1/L5 GNSS breakout plus a C5 board, before antenna and enclosure: about $55 to $65 plus the S3 board. The T-Beam route is lower if L1 is enough.
+
+Tier 3, cell, is on hold. Its prices are in the Cell section so the decision can be made later.
 
 ## GNSS on the ESP32
 
@@ -126,27 +137,41 @@ Differences from Android to plan for:
 
 ## Cell on the ESP32
 
-The ESP32 has no cellular radio. Cell needs a separate LTE modem module on a UART, with the ESP32 reading its AT interface. This is a receive-and-report feature, as on Android: read the registered cell, store it per place, warn on change. See `docs/cell-watch-requirements.md`.
+**Decision: no SIM in the sensor, and cell is left open for later.** The firmware and link keep a reserved `CELL` record type so it can be added without changing the protocol. Nothing else in the plan depends on it.
 
-What the existing cell watch stores: generation, PLMN, area code (TAC or LAC), cell id, physical cell id, channel (EARFCN, NR-ARFCN, ARFCN), signal (RSRP or equivalent) and timing advance. A modem needs to supply those fields.
+The ESP32 has no cellular radio. Reading the serving cell needs a separate LTE or 5G modem module, normally on USB or UART, with the ESP32 reading its AT interface. This is a receive-and-report feature, as on Android: read the camped cell, store it per place, warn on change. See `docs/cell-watch-requirements.md`.
 
-| Candidate | What it offers | Caveats |
-|---|---|---|
-| Quectel EC25 / EG25-G family | `AT+QENG="servingcell"` returns MCC, MNC, cell id, PCI, EARFCN and TAC. Forum reports it responds even with no SIM (verify). | Neighbour cells report PCI only, because the cell id is in SIB1 and the module does not decode neighbours' SIB1 (forum report). Regional variants (EC25-A vs -E) cover different bands. Larger and hungrier than the small modules. |
-| Quectel EC200U / EG800Q class | Smaller Cat-1 bis, with a "QuecCell" application note from Quectel | Read the application note for exact commands before buying. |
-| SIMCom A7670 class | Cheap, found on ESP32 carrier boards | `AT+CPSI?` is the usual command. Confirm it gives TAC, cell id, PCI, EARFCN, RSRP and timing advance on the exact firmware (verify). |
-| Cat-M or NB-IoT only modules | Low power | Not suitable. No 2G or 3G, narrow coverage, and the downgrade warning cannot happen. |
+What the existing cell watch stores: generation, PLMN, area code (TAC or LAC), cell id, physical cell id, channel (EARFCN, NR-ARFCN, ARFCN), signal (RSRP or equivalent) and timing advance.
 
-Decisions and risks:
+### Can it work with no SIM
 
-- **Whose cell is it.** The cell the modem camps on, with the modem's SIM, not the phone's. The warning wording and the screen must say "sensor" so a user does not think the iPhone connected to it. An independent observer next to the phone is still useful, but it is a different claim than Android's.
-- **SIM.** A registered cell needs a SIM and a plan. A cheap IoT or prepaid SIM is enough. Whether a no-SIM modem still reports a usable serving cell varies by module (verify).
-- **Region and bands (US).** The US 2G and 3G networks are shut down, so the "drop to 2G or 3G" warning cannot fire on a US carrier and should not be wired for the US build. The more useful warnings are a cell this place has not used and a sudden change of cell id, PCI or area code. Pick a modem whose LTE band list covers the common US bands (verify the exact list on the datasheet: 2, 4, 5, 12, 13, 14, 66 and 71 are the ones to look for). A North America variant such as the EC25-A is the likely fit. A global variant may omit some US bands (verify).
-- **5G.** Fieldwatch also stores NR cells. A Cat-1 modem sees the LTE side only. A 5G module (Quectel RM-series class) would see NR, at a higher price and power draw. Start with Cat-1.
-- **SIM and carrier rules.** US carriers often only allow devices they have approved. Use an IoT or MVNO data SIM that accepts bring-your-own modems, and check the modem's band support with that carrier first (verify).
-- **Self-interference.** An LTE modem transmitting next to a GNSS antenna can raise the receiver's noise floor and trigger the very warning we want to trust. Separate the antennas, test with the modem idle and active, and treat early GNSS warnings as suspect until this is measured.
-- **Power.** Modem transmit bursts are far above an ESP32's draw. Budget for the burst, not the average, and do not share a rail with the GNSS.
-- **Neighbour cells.** Fieldwatch only counts neighbours for diagnostics and stores the registered cell. That matches the Quectel limit above, so the missing neighbour cell id is not a blocker.
+Possibly, and this is the first thing to test before buying a modem. A modem with no SIM can usually camp on a cell in limited-service mode, for emergency calls. A Quectel forum thread says `AT+QENG="servingcell"` responds with details even with no SIM (verify on the exact module and firmware). If it does:
+
+- The sensor reports the cell it camped on, not a cell it is registered to. It will pick a cell by signal strength, not by the owner's carrier, so the "usual cell at this place" baseline is the strongest cell of any carrier, which can change more often than a registered cell.
+- It cannot say anything about the phone's cell. The warning wording must say "sensor".
+- A modem may not give timing advance or RSRP without registration (verify).
+- A network scan command that lists operators usually does not need a SIM, but lists carriers rather than cells (verify).
+
+The no-SIM test costs one modem and an afternoon. If limited-service camping reports stable cell ids, cell can be built with no SIM. If not, cell stays out.
+
+### Modem prices seen, if cell is added
+
+| Option | Price seen | Covers | Notes |
+|---|---|---|---|
+| Quectel EC21-A mini PCIe (LTE Cat 1) | about $99 | Bands 2, 4, 12 only | Misses 13, 14, 66, 71, so poor US coverage. |
+| Quectel EC25-A mini PCIe (LTE Cat 4) | about $45 (open-box eBay), $99 and $149 (resellers) | North America LTE | EC25-A is Cat 4, not Cat 1. Confirm the band list on the datasheet. |
+| Quectel RM520N-GL 5G, M.2 module only | about $245 to $272 new | 5G sub-6, sees NR cells | Needs an M.2 to USB board, antennas and a power budget (not priced). |
+
+These are mini PCIe or M.2 modules. They speak USB, not a plain UART, so the S3 would need its USB host port and a driver for the modem's AT port. ESP-IDF has modem support for Quectel USB modems, but check it on the exact module (verify). Small UART modules (EC200U, EG800Q, SIMCom A7670 class on carrier boards) are the other route, with different band coverage. Check each against the US band list before buying.
+
+Decisions and risks if cell is added later:
+
+- **Whose cell is it.** The cell the modem camps on, not the phone's. Label it "sensor" everywhere.
+- **US.** US 2G and 3G are shut down, so the "drop to 2G or 3G" warning cannot fire and should not be wired for the US build. The useful warnings are a cell this place has not used and a change of cell id, PCI or area code.
+- **5G.** Fieldwatch also stores NR cells. A Cat 1 or Cat 4 modem sees the LTE side only.
+- **Self-interference.** A modem transmitting next to a GNSS antenna can raise the receiver's noise floor and trigger the warning we want to trust. A no-SIM modem transmits much less, but test it. Separate the antennas and test idle and active.
+- **Power.** Modem bursts are far above an ESP32's draw. Budget for the burst, and do not share a rail with the GNSS.
+- **Neighbour cells.** Fieldwatch only counts neighbours for diagnostics. Quectel modules report PCI only for neighbours, which matches.
 
 ## Link protocol sketch
 
@@ -181,32 +206,33 @@ Not reviewed in depth. Read each repository and its license first. The point is 
 
 ## Phases and gates
 
-1. **Capture quality (a weekend).** Flash existing capture firmware on one ESP32-S3. In a room where an Android phone running Fieldwatch is also scanning, compare what both hear. Gate: the sensor sees at least what the phone sees, and real BSSIDs and MACs for what the phone cannot.
+1. **Capture quality (a weekend).** Flash existing capture firmware on one ESP32-S3. Compare against a Linux laptop in the same room: `iw dev <interface> scan` for access points and `bluetoothctl` for BLE advertisements with real MACs. The classic ESP32 you own is enough for this. Gate: the sensor sees at least what the laptop sees on 2.4 GHz and on BLE.
 2. **Link.** Add a GATT notify service and the record format. Write a minimal iOS app that connects and prints decoded records. Gate: a walk with the phone in a pocket and the screen locked loses no data for the length of the walk.
 3. **Coexistence.** Run Wi-Fi capture and BLE scanning together on one S3 and measure what is lost. Gate: decide between one MCU and the S3 plus C5 pair.
 4. **GNSS.** Read `NAV-SAT`, `MON-RF`, `NAV-STATUS` and `SEC-SIG` from the M10. Collect an outdoor baseline, then check against a known interference test if one can be done legally. Do not transmit anything to test it. Gate: the numbers move when interference is present and are quiet when it is not.
-5. **Cell.** Pick a modem for the region, read the serving cell over AT, and check the GNSS noise floor with the modem idle and active. Gate: all fields the cell watch stores are available, and the GNSS receiver is not disturbed.
+5. **Cell (on hold, no SIM).** If revisited: test one modem with no SIM and see whether limited-service camping reports stable cell ids. Gate: stable ids and no disturbance to the GNSS receiver. If not, drop cell.
 6. **6 GHz (research, optional).** On a laptop first: put the mt76 adapter in monitor mode, tune a PSC channel, and confirm beacons from a known 6 GHz AP appear in Wireshark. Gate: it works on a current kernel without tricks. Only then build a Linux sensor that speaks the same GATT protocol. In parallel, add RNR parsing to the ESP32 firmware, which needs no new hardware.
-7. **Shared code.** Move `domain/` to Kotlin Multiplatform. Gate: the Android app builds and behaves the same from the shared module.
+7. **Shared code.** Add a Kotlin Multiplatform target for `domain/` so it compiles for iOS. Keep the files in place so upstream merges stay easy. Gate: the upstream domain tests, which already exist in `app/src/test`, pass against the iOS target, and the stock catalog loads with 509 signatures. No new tests are added.
 8. **iOS app.** Live list, then map, then sits and reports. Decide on Compose Multiplatform versus SwiftUI with the real cost in front of us.
 
 Steps 1 to 3 are cheap and answer the two largest unknowns. Do not start step 7 or 8 before those gates pass.
 
 ## Verification approach
 
-No committed tests. Use the sensor and the Android app side by side, a bench capture of the link, and an outdoor walk. A throwaway script can decode link records for inspection.
+No committed tests. Compare the sensor against a Linux laptop on the bench, capture the link for inspection, and walk outdoors with the phone in a pocket. Rely on upstream's existing domain tests for the shared code. A throwaway script can decode link records.
 
 ## Decisions so far
 
 - The owner has a classic ESP32 and is open to other boards. Plan: S3 plus C5, with the owned board used for step one.
-- US only. This sets the channel plan, the cell bands, and drops the 2G/3G warning.
+- US only. This sets the channel plan and the cell bands, and drops the 2G/3G warning.
+- No SIM in the sensor. Cell is deferred and may be dropped. Prices for modems are recorded for later.
+- iOS only. Android is not a target, and the owner has no Android phone, so nothing in the plan uses one as a reference.
 - Wants 2.4 GHz first, then 5 GHz, then 6 GHz if it can be done easily. Plan: 2.4 and 5 on ESP32, 6 GHz indirectly through RNR first, then directly through a Linux sensor if the research gate passes.
 
 ## Open questions
 
-- Is a SIM and data plan acceptable for the cell part?
-- Cat-1 (LTE only) first, or a 5G module from the start?
-- Does the sensor stream to Android as well, giving real MACs on Android for the same signatures?
+- Dual-band GNSS (F10N breakout, about $41.50 plus antenna) or the T-Beam Supreme with L1 only?
+- Is the sensor battery-powered in a pocket, or carried on a pack with a power bank?
 - Is the upstream maintainer open to an iOS port or a hardware sensor? Ask before large changes.
 - Does this stay a private fork, or will it be shared?
 
@@ -220,6 +246,11 @@ Check each firmware dependency's license before copying code. Some ESP32 sniffer
 
 - [LilyGO T-Beam Supreme](https://wiki.lilygo.cc/get_started/en/LoRa_GPS/T-Beam-SUPREME/T-Beam-SUPREME.html)
 - [ESP-IDF Wi-Fi driver, ESP32-C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi.html)
+- [SparkFun GNSS L1/L5 Breakout, NEO-F10N](https://www.sparkfun.com/products/24114)
+- [SparkFun GNSS Breakout, MAX-M10S](https://sparkfun.com/products/18037)
+- [ESP32-C5-DevKitC-1 price, Hackster](https://www.hackster.io/news/espressif-s-dual-band-esp32-c5-finally-lands-on-the-15-esp32-c5-devkitc-1-development-board-549233d8db52)
+- [Waveshare RM520N-GL](https://waveshare.com/wiki/RM520N-GL)
+- [Quectel EC25 mini PCIe](https://www.quectel.com/product/lte-ec25-mini-pcie-series/)
 - [Quectel forum: neighbour cell id](https://forums.quectel.com/t/neighbor-cell-cell-id/36317) and [servingcell with no SIM](https://forums.quectel.com/t/at-qeng-servingcell-responds-with-details-even-when-no-sim/12244)
 - [u-blox M10 SPG 5.10 interface description](https://cdn.sparkfun.com/assets/f/1/2/9/e/u-blox-M10-SPG-5.10_InterfaceDescription_UBX-21035062.pdf)
 - [Espressif ESP32-E22 announcement](https://www.espressif.com/en/news/ESP32_E22_Announcement)
