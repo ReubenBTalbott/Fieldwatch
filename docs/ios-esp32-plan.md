@@ -68,12 +68,40 @@ An ESP32-S3 has one 2.4 GHz radio shared by Wi-Fi and BLE. Promiscuous capture a
 - **An ESP32-C5 dev board** added as a Wi-Fi helper, for 5 GHz.
 - **A Cat-1 modem on a carrier board** (see Cell). LilyGO also sells ESP32 plus SIMCom boards. Check which modem and whether a GNSS is included before buying.
 
+### What the owner already has
+
+A classic ESP32 (the original chip). It is useful for step one and not for the finished sensor:
+
+- It does 2.4 GHz Wi-Fi promiscuous capture and BLE scanning, so it can prove the capture and link design.
+- It is Bluetooth 4.2 only. It cannot do BLE 5 extended advertising or the Coded PHY, so it will miss Remote ID drones that use long-range BLE and anything else sent as an extended advertisement.
+- It is 2.4 GHz only, with no path to 5 or 6 GHz.
+
+### Bands (decision: US, as many bands as are easy)
+
+| Band | US channels (20 MHz) | Easy? | How |
+|---|---|---|---|
+| 2.4 GHz | 11 | Yes | Any ESP32 in promiscuous mode. |
+| 5 GHz | about 25 (UNII-1, 2A, 2C, 3), some of them DFS | Yes, with an ESP32-C5 | Dual-band Wi-Fi 6 with the same sniffer interface. One band at a time, so the C5 hops across both bands. |
+| 6 GHz | 59 | **No, not on an MCU today** | See below. |
+
+Rough hop budget: about 36 channels (11 + 25) at about 150 ms each is a full pass in about 5 to 6 seconds, longer than a beacon interval, so a device is usually heard once per pass. A second C5 fixed to 5 GHz would double the 5 GHz rate. Whether the C5 can sniff DFS channels as well as others is not checked (verify).
+
+#### 6 GHz
+
+- No ESP32 in the C-series does 6 GHz. The C5 is 2.4 and 5 GHz. The C6 is 2.4 GHz only. Espressif's ESP32-E22 is a tri-band Wi-Fi 6E chip, but it is described as a co-processor for a host, with a secondary source listing PCIe, SDIO or USB host links. Whether it has a sniffer interface, whether a dev board is available, and what it costs are all unchecked (verify). It is not a drop-in MCU.
+- 6 GHz is receive-only passive. An access point announces itself on preferred scanning channels (PSC), every fourth 20 MHz channel, so a hopper only needs the 15 PSC channels (verify the list for the US), not all 59.
+- **Indirect awareness.** APs on 2.4 and 5 GHz usually advertise their co-located 6 GHz radio in a Reduced Neighbor Report element inside the beacon. A 2.4/5 GHz sensor can learn a 6 GHz BSSID and channel without hearing the 6 GHz radio. It misses 6 GHz-only networks. Add RNR parsing to the firmware and report such entries as "seen indirectly".
+- **Direct capture needs a Linux sensor.** The realistic hardware is a MediaTek mt76 adapter such as the Alfa AWUS036AXML (MT7921AU class, Wi-Fi 6E) on a small Linux board. Monitor mode is listed as supported for mt76. Intel AX210 cards reportedly lose their 6 GHz channels when switched to monitor mode, so avoid those. No source I found confirms a clean 6 GHz sniff on the Alfa. It could also have kernel-version regressions in monitor mode. Treat it as a research gate, not a plan (verify on the owner's kernel with a known 6 GHz access point and Wireshark).
+- A Linux sensor can serve the same GATT protocol over BlueZ, so the phone does not need to know which sensor class it is talking to.
+
 ### Prototype shopping list (tiers, no prices checked)
 
-1. **Tier 1, proves the capture and the link:** one ESP32-S3 board, ideally the T-Beam Supreme. Wi-Fi 2.4 GHz, BLE, GNSS, battery, display.
-2. **Tier 2, adds 5 GHz:** an ESP32-C5 board wired to the S3 by UART or SPI.
-3. **Tier 3, adds cell:** an LTE Cat-1 modem board, a SIM, an LTE antenna, and a separate power budget.
-4. **Enclosure:** a small case with separate antenna positions for GNSS and cellular.
+0. **Owned: classic ESP32.** Phase 1 capture comparison, and the first link prototype. Nothing to buy.
+1. **ESP32-S3 with GNSS.** T-Beam Supreme, or an S3 dev board plus a u-blox M10 breakout. BLE 5, Wi-Fi 2.4 GHz, GNSS, battery, display. This becomes the sensor's brain: BLE scan, GNSS, cell, and the link to the phone.
+2. **ESP32-C5 dev board.** Wi-Fi capture on 2.4 and 5 GHz. Connect to the S3 over UART or SPI. Optional second C5 to keep 5 GHz continuous.
+3. **LTE Cat-1 modem board, SIM, LTE antenna.** See Cell.
+4. **6 GHz research kit (optional).** A Linux board (a Raspberry Pi class with enough USB power) and an mt76 Wi-Fi 6E adapter, tried first on a laptop. Only buy this after the 2.4 and 5 GHz sensor works.
+5. **Enclosure** with separate antenna positions for GNSS and cellular.
 
 ## GNSS on the ESP32
 
@@ -113,7 +141,9 @@ Decisions and risks:
 
 - **Whose cell is it.** The cell the modem camps on, with the modem's SIM, not the phone's. The warning wording and the screen must say "sensor" so a user does not think the iPhone connected to it. An independent observer next to the phone is still useful, but it is a different claim than Android's.
 - **SIM.** A registered cell needs a SIM and a plan. A cheap IoT or prepaid SIM is enough. Whether a no-SIM modem still reports a usable serving cell varies by module (verify).
-- **Region and bands.** Pick the modem variant for the country. In many places 2G and 3G are gone, so "drop to 2G or 3G" can only fire where those networks still exist. Check the carrier's sunset status before wiring that warning.
+- **Region and bands (US).** The US 2G and 3G networks are shut down, so the "drop to 2G or 3G" warning cannot fire on a US carrier and should not be wired for the US build. The more useful warnings are a cell this place has not used and a sudden change of cell id, PCI or area code. Pick a modem whose LTE band list covers the common US bands (verify the exact list on the datasheet: 2, 4, 5, 12, 13, 14, 66 and 71 are the ones to look for). A North America variant such as the EC25-A is the likely fit. A global variant may omit some US bands (verify).
+- **5G.** Fieldwatch also stores NR cells. A Cat-1 modem sees the LTE side only. A 5G module (Quectel RM-series class) would see NR, at a higher price and power draw. Start with Cat-1.
+- **SIM and carrier rules.** US carriers often only allow devices they have approved. Use an IoT or MVNO data SIM that accepts bring-your-own modems, and check the modem's band support with that carrier first (verify).
 - **Self-interference.** An LTE modem transmitting next to a GNSS antenna can raise the receiver's noise floor and trigger the very warning we want to trust. Separate the antennas, test with the modem idle and active, and treat early GNSS warnings as suspect until this is measured.
 - **Power.** Modem transmit bursts are far above an ESP32's draw. Budget for the burst, not the average, and do not share a rail with the GNSS.
 - **Neighbour cells.** Fieldwatch only counts neighbours for diagnostics and stores the registered cell. That matches the Quectel limit above, so the missing neighbour cell id is not a blocker.
@@ -156,20 +186,26 @@ Not reviewed in depth. Read each repository and its license first. The point is 
 3. **Coexistence.** Run Wi-Fi capture and BLE scanning together on one S3 and measure what is lost. Gate: decide between one MCU and the S3 plus C5 pair.
 4. **GNSS.** Read `NAV-SAT`, `MON-RF`, `NAV-STATUS` and `SEC-SIG` from the M10. Collect an outdoor baseline, then check against a known interference test if one can be done legally. Do not transmit anything to test it. Gate: the numbers move when interference is present and are quiet when it is not.
 5. **Cell.** Pick a modem for the region, read the serving cell over AT, and check the GNSS noise floor with the modem idle and active. Gate: all fields the cell watch stores are available, and the GNSS receiver is not disturbed.
-6. **Shared code.** Move `domain/` to Kotlin Multiplatform. Gate: the Android app builds and behaves the same from the shared module.
-7. **iOS app.** Live list, then map, then sits and reports. Decide on Compose Multiplatform versus SwiftUI with the real cost in front of us.
+6. **6 GHz (research, optional).** On a laptop first: put the mt76 adapter in monitor mode, tune a PSC channel, and confirm beacons from a known 6 GHz AP appear in Wireshark. Gate: it works on a current kernel without tricks. Only then build a Linux sensor that speaks the same GATT protocol. In parallel, add RNR parsing to the ESP32 firmware, which needs no new hardware.
+7. **Shared code.** Move `domain/` to Kotlin Multiplatform. Gate: the Android app builds and behaves the same from the shared module.
+8. **iOS app.** Live list, then map, then sits and reports. Decide on Compose Multiplatform versus SwiftUI with the real cost in front of us.
 
-Steps 1 to 3 are cheap and answer the two largest unknowns. Do not start step 6 or 7 before those gates pass.
+Steps 1 to 3 are cheap and answer the two largest unknowns. Do not start step 7 or 8 before those gates pass.
 
 ## Verification approach
 
 No committed tests. Use the sensor and the Android app side by side, a bench capture of the link, and an outdoor walk. A throwaway script can decode link records for inspection.
 
+## Decisions so far
+
+- The owner has a classic ESP32 and is open to other boards. Plan: S3 plus C5, with the owned board used for step one.
+- US only. This sets the channel plan, the cell bands, and drops the 2G/3G warning.
+- Wants 2.4 GHz first, then 5 GHz, then 6 GHz if it can be done easily. Plan: 2.4 and 5 on ESP32, 6 GHz indirectly through RNR first, then directly through a Linux sensor if the research gate passes.
+
 ## Open questions
 
-- Which ESP32 board does the owner already have?
-- Which country and carrier for the cell part, and is a SIM acceptable?
-- Is one-band 2.4 GHz capture acceptable for a first version, or is 5 GHz required from day one?
+- Is a SIM and data plan acceptable for the cell part?
+- Cat-1 (LTE only) first, or a 5G module from the start?
 - Does the sensor stream to Android as well, giving real MACs on Android for the same signatures?
 - Is the upstream maintainer open to an iOS port or a hardware sensor? Ask before large changes.
 - Does this stay a private fork, or will it be shared?
@@ -186,4 +222,7 @@ Check each firmware dependency's license before copying code. Some ESP32 sniffer
 - [ESP-IDF Wi-Fi driver, ESP32-C5](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/wifi.html)
 - [Quectel forum: neighbour cell id](https://forums.quectel.com/t/neighbor-cell-cell-id/36317) and [servingcell with no SIM](https://forums.quectel.com/t/at-qeng-servingcell-responds-with-details-even-when-no-sim/12244)
 - [u-blox M10 SPG 5.10 interface description](https://cdn.sparkfun.com/assets/f/1/2/9/e/u-blox-M10-SPG-5.10_InterfaceDescription_UBX-21035062.pdf)
+- [Espressif ESP32-E22 announcement](https://www.espressif.com/en/news/ESP32_E22_Announcement)
+- [Intel community: AX210 6 GHz disabled in monitor mode](https://community.intel.com/t5/Wireless/Intel-AX210-6GHz-Channel-disabled-in-Monitor-mode-for-Ubuntu/m-p/1514881)
+- [openwrt/mt76 issue 839](https://github.com/openwrt/mt76/issues/839)
 - [UniFi WiFiman Wizard tech specs](https://techspecs.ui.com/unifi/other/wm-w)
