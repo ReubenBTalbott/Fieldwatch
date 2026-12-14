@@ -10,7 +10,7 @@ Not goals:
 
 - No use of the UniFi WiFiman Wizard. It has no public API, its Bluetooth protocol is closed, and it is a channel-energy analyzer rather than a per-AP scanner.
 - No SDR, no monitor-mode Wi-Fi on the phone, no jailbreak.
-- No Android work. This fork is iOS only, and the owner does not use Android. The Android module stays in the tree only so upstream changes (new signature catalogs land often) can still be merged, and it is not built, run or tested here.
+- No Android development. This fork is iOS only. The Android module stays in the tree so upstream changes (new signature catalogs land often) can still be merged. The owner has an Android phone for bench testing only. It is a reference that stays at the desk, never carried, and the product is never designed around it.
 
 ## What iOS cannot do (the reason for the sensor)
 
@@ -206,7 +206,7 @@ Not reviewed in depth. Read each repository and its license first. The point is 
 
 ## Phases and gates
 
-1. **Capture quality (a weekend).** Flash existing capture firmware on one ESP32-S3. Compare against a Linux laptop in the same room: `iw dev <interface> scan` for access points and `bluetoothctl` for BLE advertisements with real MACs. The classic ESP32 you own is enough for this. Gate: the sensor sees at least what the laptop sees on 2.4 GHz and on BLE.
+1. **Capture quality (a weekend).** Flash existing capture firmware on one ESP32-S3. Compare against two references in the same room. The Android phone running the upstream Fieldwatch APK shows what the app itself would report, including which signatures match. A Linux laptop (`iw dev <interface> scan` for access points, `bluetoothctl` for BLE with real MACs) is the neutral check. The classic ESP32 you own is enough for this. Gate: the sensor sees at least what the Android phone and the laptop see on 2.4 GHz and on BLE, and the same signatures match when its records are fed through the engine.
 2. **Link.** Add a GATT notify service and the record format. Write a minimal iOS app that connects and prints decoded records. Gate: a walk with the phone in a pocket and the screen locked loses no data for the length of the walk.
 3. **Coexistence.** Run Wi-Fi capture and BLE scanning together on one S3 and measure what is lost. Gate: decide between one MCU and the S3 plus C5 pair.
 4. **GNSS.** Read `NAV-SAT`, `MON-RF`, `NAV-STATUS` and `SEC-SIG` from the M10. Collect an outdoor baseline, then check against a known interference test if one can be done legally. Do not transmit anything to test it. Gate: the numbers move when interference is present and are quiet when it is not.
@@ -219,14 +219,14 @@ Steps 1 to 3 are cheap and answer the two largest unknowns. Do not start step 7 
 
 ## Verification approach
 
-No committed tests. Compare the sensor against a Linux laptop on the bench, capture the link for inspection, and walk outdoors with the phone in a pocket. Rely on upstream's existing domain tests for the shared code. A throwaway script can decode link records.
+No committed tests. Compare the sensor against a Linux laptop on the bench, capture the link for inspection, and walk outdoors with the phone in a pocket. Use the Android phone running upstream Fieldwatch as the behavior reference on the bench, for example to confirm that the same advertisement triggers the same signature on both. Rely on upstream's existing domain tests for the shared code. A throwaway script can decode link records.
 
 ## Decisions so far
 
 - The owner has a classic ESP32 and is open to other boards. Plan: S3 plus C5, with the owned board used for step one.
 - US only. This sets the channel plan and the cell bands, and drops the 2G/3G warning.
 - No SIM in the sensor. Cell is deferred and may be dropped. Prices for modems are recorded for later.
-- iOS only. Android is not a target, and the owner has no Android phone, so nothing in the plan uses one as a reference.
+- iOS only. Android is not a target. An Android phone is available as a bench reference and is never carried.
 - Wants 2.4 GHz first, then 5 GHz, then 6 GHz if it can be done easily. Plan: 2.4 and 5 on ESP32, 6 GHz indirectly through RNR first, then directly through a Linux sensor if the research gate passes.
 
 ## Open questions
